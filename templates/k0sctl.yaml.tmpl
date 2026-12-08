@@ -109,6 +109,17 @@ spec:
                   spec:
                     externalIPs:
                       - ${private_ip}
+                    # Preserva la IP real del cliente: kube-proxy solo hace
+                    # SNAT (masquerade) del tráfico externo cuando
+                    # externalTrafficPolicy es Cluster (el default del chart),
+                    # lo que colapsa todos los orígenes en la IP del nodo y
+                    # rompe el rate limit per-IP de las apps. Clúster de un
+                    # solo nodo: el tráfico siempre tiene endpoint local, así
+                    # que Local no puede cortar nada. Si el clúster crece a
+                    # varios nodos, traefik debe correr en todos (DaemonSet),
+                    # o Local descartará el tráfico que llegue a un nodo sin
+                    # pod local.
+                    externalTrafficPolicy: Local
                 ports:
                   websecure:
                     # Chart 42.x: el TLS del entrypoint vive bajo http.* y el
