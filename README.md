@@ -107,6 +107,16 @@ Two extra effects of the NLB worth knowing:
 - **PROXY protocol v2** is available on NLB listeners (`is_ppv2enabled`) if a
   future deployment ever needs the client IP without source preservation.
 
+### Forwarded headers
+
+Traefik's entrypoints trust `X-Forwarded-*` only from the Cloudflare ranges and
+the node's own public IP (`forwardedHeaders.trustedIPs` in the k0sctl values).
+That way the real client IP survives the chain `Cloudflare → NLB → Traefik →
+app proxy → Traefik → auth` and apps doing per-IP rate limiting (e.g.
+better-auth) see real clients. Any request whose immediate peer is not in the
+trusted list gets its `X-Forwarded-For` replaced by the peer address, so
+clients cannot spoof the header.
+
 ## Connect to Kubernetes API
 
 [https://docs.k0sproject.io/v1.36.4+k0s.1/FAQ/?h=kubeconfig#how-do-i-connect-to-the-cluster](https://docs.k0sproject.io/v1.36.4+k0s.1/FAQ/?h=kubeconfig#how-do-i-connect-to-the-cluster)

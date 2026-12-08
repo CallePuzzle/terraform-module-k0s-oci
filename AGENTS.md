@@ -312,6 +312,7 @@ freeform_tags = {
 - SSH (22) and kube-apiserver (6443) are restricted by default to the public IP `/32` of whoever runs terraform (`data "http" "myip"` -> ipv4.icanhazip.com); override with `ssh_allowed_cidrs` / `api_allowed_cidrs`
 - SSH (22) is solely governed by `ssh_allowed_cidrs` since v1.7.2 (the vendored vcn submodule previously injected a hardcoded 0.0.0.0/0 SSH rule; environments applied before this change will see it REMOVED on their next apply, which is the intended lockdown)
 - LB listeners (80/443) are exposed to 0.0.0.0/0 by default; restrict them with `lb_allowed_cidrs` (e.g. Cloudflare ranges when the LB is behind its proxy). Since the NLB preserves the client source IP, `lb_allowed_cidrs` governs both the NLB's NSG **and** the VCN default security list for TCP 80/443 (packets reach the node with the original client IP)
+- Traefik entrypoints (`web`/`websecure`) trust forwarded headers only from the Cloudflare ranges plus the node's own public IP (pod egress SNAT: the web-app proxy reaches auth-staging with that source). Without this trust, Traefik strips the incoming `X-Forwarded-For` and every client collapses into one IP for apps doing per-IP rate limiting. Refresh the ranges from https://www.cloudflare.com/ips-v4 if Cloudflare publishes new ones
 - Consider restricting access via `additional_default_securty_list_ingress_rules`
 - UFW and iptables are disabled on instances via `user-data.sh`
 
