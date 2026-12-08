@@ -84,27 +84,28 @@ module "oci-k0s" {
 
 ## TLS termination
 
-The HTTPS listener (443) of the load balancer supports two modes:
-
-- **LB termination (default when `certificate` is set)**: the load balancer
-  terminates TLS with the certificate passed via the `certificate` variable
-  and forwards plain HTTP to the backend on port 80 (`https_backend_port = 80`).
-- **In-cluster termination (passthrough)**: set `certificate = null` (default)
-  and `https_backend_port = 443` so the load balancer forwards raw TCP to the
-  cluster and Traefik terminates TLS. Enable cert-manager to issue and renew
-  certificates automatically:
+Since the migration to an OCI **Network Load Balancer** (L4 passthrough that
+preserves the client source IP — see `lb/`), TLS is always terminated
+in-cluster. The NLB forwards raw TCP and cannot terminate TLS, so the legacy
+`certificate` variable is ignored:
 
 ```hcl
 module "oci-k0s" {
   # ...
   enable_cert_manager = true   # cert-manager via k0s extensions.helm (CRDs included)
-  https_backend_port  = 443    # LB passes TLS through to Traefik
-  # certificate = null         # default: no SSL config on the LB listener
+  https_backend_port  = 443    # NLB passes TLS through to Traefik
 }
 ```
 
-`enable_cert_manager` only installs the cert-manager operator (with its CRDs);
-issuers and certificates are managed separately, e.g. via Argo CD (GitOps).
+Two extra effects of the NLB worth knowing:
+
+- **Client source IP preservation**: backends receive packets with the
+  original client IP (no SNAT to the LB's private address), so per-IP rate
+  limiting and logging inside the cluster see real clients. This requires the
+  VCN default security list to allow TCP 80/443 from `lb_allowed_cidrs`
+  (handled by the module) instead of only the LB's own NSG.
+- **PROXY protocol v2** is available on NLB listeners (`is_ppv2enabled`) if a
+  future deployment ever needs the client IP without source preservation.
 
 ## Connect to Kubernetes API
 

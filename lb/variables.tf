@@ -43,7 +43,7 @@ variable "certificate" {
     private_key        = string
     ca_certificate     = optional(string)
   })
-  description = "Certificate configuration for the load balancer"
+  description = "Ignored since the Network LB migration: the NLB is L4 passthrough and never terminates TLS (kept for API compatibility)."
   sensitive   = true
   default     = null
 }

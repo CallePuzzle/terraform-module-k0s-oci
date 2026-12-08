@@ -19,19 +19,22 @@ locals {
         max = 22
       }
     }],
-    # TCP 80 HTTP (subnet internal)
-    [{
+    # TCP 80/443 - web ports. With the Network LB (source preservation),
+    # client packets arrive at the node with the original public source IP,
+    # so the node must accept them from the same allowlist that guards the
+    # LB ingress (was subnet-internal when the flexible LB SNAT-ed every
+    # connection to its own private address).
+    [for cidr in var.lb_allowed_cidrs : {
       protocol = "6"
-      source   = local.subnet_cidr_block
+      source   = cidr
       tcp_options = {
         min = 80
         max = 80
       }
     }],
-    # TCP 443 HTTPS (subnet internal)
-    [{
+    [for cidr in var.lb_allowed_cidrs : {
       protocol = "6"
-      source   = local.subnet_cidr_block
+      source   = cidr
       tcp_options = {
         min = 443
         max = 443

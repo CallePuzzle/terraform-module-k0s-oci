@@ -7,7 +7,7 @@ This is a Terraform module that automates the deployment of a [K0s](https://k0sp
 The module provisions:
 - A Virtual Cloud Network (VCN) with appropriate security rules for K0s
 - A single OCI compute instance (VM.Standard.A1.Flex) acting as both controller and worker node
-- An optional load balancer for external traffic
+- An optional OCI **Network Load Balancer** (L4 passthrough, preserves client source IP)
 - K0s cluster configuration via `k0sctl`
 - Optional ArgoCD for GitOps deployment management
 - Optional Traefik Ingress Controller
@@ -99,8 +99,8 @@ The module provisions:
 
 ### Required Ports (Security List)
 The following ports are automatically opened in the VCN security list:
-- TCP 80 (HTTP) - Internal
-- TCP 443 (HTTPS) - Internal
+- TCP 80 (HTTP) - from `lb_allowed_cidrs` (client packets reach the node with the original source IP)
+- TCP 443 (HTTPS) - from `lb_allowed_cidrs` (same as above)
 - TCP 6443 (kube-apiserver) - External (0.0.0.0/0)
 - TCP 2380 (etcd peers) - Internal
 - TCP 179 (kube-router) - Internal
@@ -109,10 +109,22 @@ The following ports are automatically opened in the VCN security list:
 - TCP 8132 (konnectivity) - Internal
 - UDP 4789 (Calico VXLAN) - Internal
 
+### Load Balancer
+OCI **Network Load Balancer** (submodule `lb/`): true L4 passthrough with
+`is_preserve_source`, TCP listeners on 80/443, TCP health checks probing the
+backend ports, and a **reserved** public IP created by the module (`oci_core_public_ip`,
+survives NLB replacement). Unlike the previously used flexible LB (an L7 proxy
+that SNAT-ed every connection to its own private IP), the NLB delivers the
+real client IP to the node, which requires the security-list change above.
+
 ### TLS Termination
-Two modes for the HTTPS listener (443) of the load balancer:
-- **LB termination**: pass a `certificate` object; the LB terminates TLS and forwards plain HTTP to `https_backend_port` (default 80).
-- **In-cluster termination (passthrough)**: `certificate = null` (default) + `https_backend_port = 443`; the LB forwards raw TCP and Traefik terminates TLS (`ports.websecure.http.tls.enabled` in the k0sctl template — chart 42.x moved entrypoint TLS under `http.*` and its schema rejects the old `ports.<name>.tls` key). With `enable_cert_manager = true`, cert-manager (extensions.helm, CRDs included) issues/renews certificates; issuers and certificates are managed outside this module (e.g. via Argo CD).
+TLS is always terminated in-cluster: the NLB is pure L4 passthrough (443 goes
+straight to Traefik's port 443, which terminates TLS; `https_backend_port`
+probes the same port in the health check). With `enable_cert_manager = true`,
+cert-manager (extensions.helm, CRDs included) issues/renews certificates;
+issuers and certificates are managed outside this module (e.g. via Argo CD).
+The legacy `certificate` variables are accepted but ignored — the NLB has no
+certificate concept.
 
 ## Instance lifecycle
 
@@ -176,7 +188,7 @@ k0sctl apply --disable-telemetry --config k0sctl.yaml
 | `projects` | List of ArgoCD projects | [] |
 | `argocd_values` | Custom ArgoCD Helm values | {} |
 | `argocd_host` | ArgoCD ingress hostname | null |
-| `certificate` | TLS certificate for the LB listener 443 (null = plain TCP passthrough) | null |
+| `certificate` | Ignored since the NLB migration (L4 passthrough, never terminates TLS); kept for API compatibility | null |
 | `ssh_allowed_cidrs` | CIDRs allowed on SSH (22); null = caller public IP /32 | null |
 | `api_allowed_cidrs` | CIDRs allowed on kube-apiserver (6443); null = caller public IP /32 | null |
 | `lb_allowed_cidrs` | CIDRs allowed on the LB listeners 80/443 (e.g. Cloudflare ranges) | ["0.0.0.0/0"] |
@@ -299,7 +311,7 @@ freeform_tags = {
 ### Network Security
 - SSH (22) and kube-apiserver (6443) are restricted by default to the public IP `/32` of whoever runs terraform (`data "http" "myip"` -> ipv4.icanhazip.com); override with `ssh_allowed_cidrs` / `api_allowed_cidrs`
 - SSH (22) is solely governed by `ssh_allowed_cidrs` since v1.7.2 (the vendored vcn submodule previously injected a hardcoded 0.0.0.0/0 SSH rule; environments applied before this change will see it REMOVED on their next apply, which is the intended lockdown)
-- LB listeners (80/443) are exposed to 0.0.0.0/0 by default; restrict them with `lb_allowed_cidrs` (e.g. Cloudflare ranges when the LB is behind its proxy)
+- LB listeners (80/443) are exposed to 0.0.0.0/0 by default; restrict them with `lb_allowed_cidrs` (e.g. Cloudflare ranges when the LB is behind its proxy). Since the NLB preserves the client source IP, `lb_allowed_cidrs` governs both the NLB's NSG **and** the VCN default security list for TCP 80/443 (packets reach the node with the original client IP)
 - Consider restricting access via `additional_default_securty_list_ingress_rules`
 - UFW and iptables are disabled on instances via `user-data.sh`
 
