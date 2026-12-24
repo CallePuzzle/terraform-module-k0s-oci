@@ -91,6 +91,20 @@ variable "enable_openebs" {
   default     = false
 }
 
+variable "enable_openebs_lvm" {
+  description = "Run the OpenEBS LVM engine (only with enable_openebs). Disable it if no volume uses the local.csi.openebs.io provisioner."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "enable_openebs_zfs" {
+  description = "Run the OpenEBS ZFS engine (only with enable_openebs). Disable it if no volume uses the zfs.csi.openebs.io provisioner."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "enable_cert_manager" {
   description = "Deploy cert-manager via the extensions.helm chart (https://cert-manager.io/). Installs CRDs; issuers and certificates are managed separately (e.g. via Argo CD)."
   type        = bool
@@ -138,7 +152,7 @@ variable "projects" {
 }
 
 variable "argocd_values" {
-  description = "Replace the default ArgoCD values.yaml with these values (YAML string or object)"
+  description = "Values for the argo-cd chart (YAML string or object). They replace the module defaults, including the ingress for argocd_host and server.insecure."
   default     = {}
 }
 
@@ -155,7 +169,7 @@ variable "traefik_resources" {
 }
 
 variable "argocd_resources" {
-  description = "Kubernetes resources (requests/limits) per Argo CD component, e.g. { repo_server = { requests = { memory = \"64Mi\" } } }. Components: application_set, commit_server, controller, dex, notifications, redis, redis_secret_init, repo_server, server. Merged over the resources set in argocd_values, if any. Empty keeps the current values."
+  description = "Kubernetes resources (requests/limits) per Argo CD component, e.g. { repo_server = { requests = { memory = \"64Mi\" } } }. Components: application_set, commit_server, controller, dex, notifications, redis, redis_secret_init, repo_server, server. Merged over the module defaults or an argocd_values object; not allowed with an argocd_values YAML string, where resources are set directly. Empty keeps the current values."
   type        = map(map(map(string)))
   default     = {}
   nullable    = false
@@ -168,6 +182,11 @@ variable "argocd_resources" {
   validation {
     condition     = alltrue([for kind in flatten([for resources in values(var.argocd_resources) : keys(resources)]) : contains(["requests", "limits"], kind)])
     error_message = "Each component in argocd_resources only accepts the keys requests and limits."
+  }
+
+  validation {
+    condition     = length(var.argocd_resources) == 0 || try(trimspace(tostring(var.argocd_values)), "") == ""
+    error_message = "argocd_resources can't be combined with argocd_values as a YAML string, because rewriting that YAML could change other values. Set the resources inside argocd_values, or pass argocd_values as an HCL object."
   }
 }
 
@@ -202,6 +221,14 @@ variable "openebs_resources" {
   validation {
     condition     = alltrue([for kind in flatten([for resources in values(var.openebs_resources) : keys(resources)]) : contains(["requests", "limits"], kind)])
     error_message = "Each component in openebs_resources only accepts the keys requests and limits."
+  }
+
+  validation {
+    condition = alltrue([
+      for component in keys(var.openebs_resources) :
+      (var.enable_openebs_lvm || !startswith(component, "lvm_")) && (var.enable_openebs_zfs || !startswith(component, "zfs_"))
+    ])
+    error_message = "openebs_resources sets resources for an engine disabled with enable_openebs_lvm or enable_openebs_zfs. Remove them or enable the engine."
   }
 }
 

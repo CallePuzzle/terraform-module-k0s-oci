@@ -26,9 +26,10 @@ locals {
     server            = "server"
   }
 
-  # Without argocd_resources the values are passed through untouched, because
-  # decoding and re-encoding them drops comments and formatting.
-  argocd_decoded_values = length(var.argocd_resources) > 0 ? yamldecode(local.argocd_values) : null
+  # Only the module defaults or an HCL object get here: argocd_resources rejects
+  # an argocd_values string, because re-encoding the caller's YAML can change
+  # other values (0755 is octal for Helm, but decimal for yamldecode).
+  argocd_decoded_values = yamldecode(length(var.argocd_resources) > 0 && local.argocd_values != "" ? local.argocd_values : "{}")
   argocd_final_values = length(var.argocd_resources) > 0 ? yamlencode(merge(local.argocd_decoded_values, {
     for component, resources in var.argocd_resources : local.argocd_chart_keys[component] => merge(
       try(local.argocd_decoded_values[local.argocd_chart_keys[component]], {}),
@@ -48,6 +49,8 @@ locals {
     traefik_resources      = var.traefik_resources
     openebs_resources      = var.openebs_resources
     cert_manager_resources = var.cert_manager_resources
+    enable_openebs_lvm     = var.enable_openebs_lvm
+    enable_openebs_zfs     = var.enable_openebs_zfs
 
     private_ip           = module.instance[local.controller_key].private_ip[0]
     public_ip            = module.instance[local.controller_key].public_ip[0]

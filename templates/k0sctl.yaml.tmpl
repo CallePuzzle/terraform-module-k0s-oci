@@ -54,7 +54,12 @@ spec:
                 engines:
                   replicated:
                     mayastor:
-                      enabled: false
+                      enabled: false%{ if !enable_openebs_lvm || !enable_openebs_zfs }
+                  local:%{ if !enable_openebs_lvm }
+                    lvm:
+                      enabled: false%{ endif }%{ if !enable_openebs_zfs }
+                    zfs:
+                      enabled: false%{ endif }%{ endif }
                 lvm-localpv:
                   lvmNode:
                     kubeletDir: /var/lib/k0s/kubelet%{ if contains(keys(openebs_resources), "lvm_node") }

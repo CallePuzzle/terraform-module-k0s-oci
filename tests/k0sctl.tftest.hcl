@@ -52,7 +52,7 @@ variables {
 
 run "defaults_add_nothing" {
   assert {
-    condition     = !strcontains(output.k0s_file_content, "selfHeal") && !strcontains(output.k0s_file_content, "resources:")
+    condition     = !strcontains(output.k0s_file_content, "selfHeal") && !strcontains(output.k0s_file_content, "resources:") && !strcontains(output.k0s_file_content, "local:\n")
     error_message = "selfHeal and resources must not be rendered unless requested."
   }
 
@@ -124,20 +124,13 @@ run "resources_reach_every_component" {
       zfs_controller      = { requests = { memory = "9Mi" } }
       zfs_node            = { requests = { memory = "10Mi" } }
     }
-    argocd_values = <<-EOT
-      repoServer:
-        replicas: 1
-        resources:
-          limits:
-            memory: 512Mi
-          requests:
-            cpu: 10m
-            memory: 64Mi
-      redis:
-        resources:
-          requests:
-            memory: 128Mi
-    EOT
+    argocd_values = {
+      repoServer = {
+        replicas  = 1
+        resources = { limits = { memory = "512Mi" }, requests = { cpu = "10m", memory = "64Mi" } }
+      }
+      redis = { resources = { requests = { memory = "128Mi" } } }
+    }
     argocd_resources = {
       controller  = { requests = { memory = "11Mi" } }
       repo_server = { requests = { memory = "12Mi" } }
@@ -213,4 +206,119 @@ run "argocd_disabled" {
     condition     = !strcontains(output.k0s_file_content, "argo")
     error_message = "Argo CD must not be rendered when disabled."
   }
+}
+
+run "argocd_resources_without_argocd" {
+  variables {
+    enable_argocd    = false
+    argocd_host      = null
+    projects         = []
+    argocd_resources = { controller = { requests = { memory = "1Mi" } } }
+  }
+
+  assert {
+    condition     = !strcontains(output.k0s_file_content, "argo")
+    error_message = "argocd_resources must be harmless when Argo CD is disabled."
+  }
+}
+
+run "argocd_resources_keep_the_default_values" {
+  variables {
+    argocd_resources = { server = { requests = { memory = "1Mi" } } }
+  }
+
+  assert {
+    condition = jsonencode(yamldecode([
+      for chart in yamldecode(output.k0s_file_content).spec.k0s.config.spec.extensions.helm.charts : chart.values if chart.name == "argo-cd"
+      ][0])) == jsonencode({
+      global         = { domain = "argocd.example.com" }
+      redis-ha       = { enabled = false }
+      controller     = { replicas = 1 }
+      repoServer     = { replicas = 1 }
+      applicationSet = { replicaCount = 1 }
+      configs        = { params = { "server.insecure" = true } }
+      server = {
+        replicas  = 1
+        ingress   = { enabled = true, ingressClassName = "nginx" }
+        resources = { requests = { memory = "1Mi" } }
+      }
+    })
+    error_message = "argocd_resources must only add the resources to the default values."
+  }
+}
+
+run "argocd_values_string_is_passed_through" {
+  variables {
+    argocd_values = "repoServer:\n  volumes: [{name: x, configMap: {name: x, defaultMode: 0755}}] # kept\n"
+  }
+
+  assert {
+    condition     = strcontains(output.k0s_file_content, "defaultMode: 0755}}] # kept")
+    error_message = "An argocd_values string must be rendered verbatim."
+  }
+}
+
+run "argocd_resources_reject_an_argocd_values_string" {
+  command = plan
+
+  variables {
+    argocd_values    = "repoServer:\n  volumes: [{name: x, configMap: {name: x, defaultMode: 0755}}]\n"
+    argocd_resources = { controller = { requests = { memory = "1Mi" } } }
+  }
+
+  expect_failures = [var.argocd_resources]
+}
+
+run "openebs_engines_can_be_disabled" {
+  variables {
+    enable_openebs_lvm = false
+    enable_openebs_zfs = false
+    openebs_resources  = { localpv_provisioner = { requests = { memory = "1Mi" } } }
+  }
+
+  assert {
+    condition = jsonencode(yamldecode([
+      for chart in yamldecode(output.k0s_file_content).spec.k0s.config.spec.extensions.helm.charts : chart.values if chart.name == "openebs"
+      ][0]).engines) == jsonencode({
+      local      = { lvm = { enabled = false }, zfs = { enabled = false } }
+      replicated = { mayastor = { enabled = false } }
+    })
+    error_message = "Both engines must be disabled."
+  }
+}
+
+run "openebs_engines_are_independent" {
+  variables {
+    enable_openebs_lvm = false
+    openebs_resources  = { zfs_node = { requests = { memory = "1Mi" } } }
+  }
+
+  assert {
+    condition = jsonencode(yamldecode([
+      for chart in yamldecode(output.k0s_file_content).spec.k0s.config.spec.extensions.helm.charts : chart.values if chart.name == "openebs"
+    ][0]).engines.local) == jsonencode({ lvm = { enabled = false } })
+    error_message = "Only the LVM engine must be disabled."
+  }
+}
+
+run "resources_for_a_disabled_lvm_engine_are_rejected" {
+  command = plan
+
+  variables {
+    enable_openebs_lvm = false
+    openebs_resources  = { lvm_node = { requests = { memory = "1Mi" } } }
+  }
+
+  expect_failures = [var.openebs_resources]
+}
+
+run "resources_for_a_disabled_zfs_engine_are_rejected" {
+  command = plan
+
+  variables {
+    enable_openebs_zfs = false
+    openebs_resources  = { zfs_controller = { requests = { memory = "1Mi" } } }
+  }
+
+  expect_failures = [var.openebs_resources]
 }
