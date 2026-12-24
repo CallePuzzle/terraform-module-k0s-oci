@@ -5,7 +5,7 @@ module "oci-k0s" {
   source = "../"
 
   compartment_id  = "ocid1.tenancy.oc1..XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
-  ssh_public_key  = file("~/.ssh/id_rsa.pub")
+  ssh_public_key  = "ssh-ed25519 XXXXXXXX" # e.g. file("~/.ssh/id_ed25519.pub")
   k0s_config_path = "${path.root}/k0sctl.yaml"
   argocd_host     = "argocd.example.com"
 
