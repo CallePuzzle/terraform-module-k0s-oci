@@ -3,10 +3,14 @@ locals {
   _validate_compartment_id = var.compartment_id != null && var.compartment_id != "" ? true : error("compartment_id is required")
   _validate_k0s_version    = var.k0s_version != null && var.k0s_version != "" ? true : error("k0s_version is required")
 
-  argocd_values = var.argocd_values != {} ? var.argocd_values : (
-    var.argocd_host != null ? templatefile("${path.module}/templates/argocd-values.yaml.tmpl", {
-      argocd_host = var.argocd_host
-    }) : {}
+  # argocd_values is untyped (YAML string or object). Always resolve it to a
+  # string: Terraform rejects conditionals that mix strings and objects.
+  argocd_default_values = var.argocd_host == null ? "" : templatefile("${path.module}/templates/argocd-values.yaml.tmpl", {
+    argocd_host = var.argocd_host
+  })
+  argocd_values = try(
+    tostring(var.argocd_values),
+    length(var.argocd_values) > 0 ? yamlencode(var.argocd_values) : local.argocd_default_values,
   )
   k0s_file_content = var.enable_k0s ? templatefile("${path.module}/templates/k0sctl.yaml.tmpl", {
     private_ip           = module.instance[local.controller_key].private_ip[0]
