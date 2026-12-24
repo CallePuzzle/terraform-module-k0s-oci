@@ -59,6 +59,9 @@ The module provisions:
 │   ├── k0sctl.yaml.tmpl       # K0s cluster configuration template
 │   └── argocd-values.yaml.tmpl # ArgoCD Helm values template
 │
+├── tests/                     # terraform test (mocked providers, no credentials needed)
+│   └── k0sctl.tftest.hcl      # Rendered k0sctl.yaml and input validations
+│
 ├── test/                      # Test/example configuration
 │   └── main.tf                # Example module invocation
 │
@@ -184,9 +187,15 @@ k0sctl apply --disable-telemetry --config k0sctl.yaml
 | `enable_traefik` | Deploy Traefik (ingress controller) | true |
 | `enable_argocd_apps` | Deploy ArgoCD Apps | true |
 | `enable_openebs` | Deploy OpenEBS local storage via extensions.helm | false |
+| `enable_openebs_lvm` | Run the OpenEBS LVM engine (only with `enable_openebs`) | true |
+| `enable_openebs_zfs` | Run the OpenEBS ZFS engine (only with `enable_openebs`) | true |
 | `enable_cert_manager` | Deploy cert-manager via extensions.helm (CRDs included) | false |
 | `projects` | List of ArgoCD projects | [] |
-| `argocd_values` | Custom ArgoCD Helm values | {} |
+| `argocd_values` | ArgoCD Helm values (YAML string or object); replace the module defaults, ingress included | {} |
+| `traefik_resources` | Traefik `requests`/`limits` | {} |
+| `argocd_resources` | `requests`/`limits` per Argo CD component, merged over the defaults or an `argocd_values` object (rejected with a YAML string) | {} |
+| `cert_manager_resources` | `requests`/`limits` per cert-manager component | {} |
+| `openebs_resources` | `requests`/`limits` per OpenEBS component (applied to every container of the pod) | {} |
 | `argocd_host` | ArgoCD ingress hostname | null |
 | `certificate` | Ignored since the NLB migration (L4 passthrough, never terminates TLS); kept for API compatibility | null |
 | `ssh_allowed_cidrs` | CIDRs allowed on SSH (22); null = caller public IP /32 | null |
@@ -234,6 +243,8 @@ projects = [
     }
     destination_namespace = "default"
     auto_sync = true
+    # Optional: revert manual changes and deletions (requires auto_sync, default false)
+    self_heal = true
     # Optional: extra namespaces allowed in the AppProject destinations
     extra_destination_namespaces = ["cnpg-system"]
     # Optional: extra cluster-scoped resources allowed in the AppProject
