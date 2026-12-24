@@ -82,6 +82,82 @@ module "oci-k0s" {
 }
 ```
 
+### Self-healing Argo CD projects
+
+With `auto_sync = true` (the default) Argo CD deploys new commits, but a
+resource deleted or edited by hand in the cluster stays that way until the next
+commit. Set `self_heal = true` on a project to have it restored automatically:
+
+```hcl
+module "oci-k0s" {
+  # ...
+  projects = [
+    {
+      name = "my-app"
+      source = {
+        repo_url        = "https://github.com/org/repo"
+        target_revision = "main"
+      }
+      destination_namespace = "my-app"
+      self_heal             = true
+    }
+  ]
+}
+```
+
+- It is off by default and requires `auto_sync = true`; any other combination is
+  rejected at plan time.
+- It reverts **every** manual change to what the application manages, such as a
+  `kubectl scale --replicas=0` during an incident. Disable the automated sync of
+  the application first.
+- The first deletion is restored almost at once, but Argo CD waits longer after
+  each new attempt on the same commit (2 s, then x3, up to 5 minutes). Lower the
+  cap with `controller.self.heal.backoff.cap.seconds` under `configs.params` in
+  `argocd_values`.
+- It covers only the resources of that application. If they include other
+  `Application` objects (app of apps), each child needs its own `selfHeal`.
+
+### Resource requests and limits
+
+The charts installed by the module reserve no CPU or memory by default, so
+under memory pressure their pods are among the first to be killed. Set
+Kubernetes `requests` / `limits` per component:
+
+```hcl
+module "oci-k0s" {
+  # ...
+  traefik_resources = {
+    requests = { memory = "128Mi" }
+  }
+  argocd_resources = {
+    controller  = { requests = { memory = "512Mi" } }
+    repo_server = { requests = { memory = "128Mi" }, limits = { memory = "512Mi" } }
+  }
+  cert_manager_resources = {
+    controller = { requests = { memory = "64Mi" } }
+  }
+  openebs_resources = {
+    localpv_provisioner = { requests = { memory = "64Mi" } }
+  }
+}
+```
+
+The figures are examples: check the real usage with `kubectl top pods -A --containers`.
+
+| Variable | Components |
+|----------|------------|
+| `traefik_resources` | None: takes `requests` / `limits` directly |
+| `argocd_resources` | `application_set`, `commit_server`, `controller`, `dex`, `notifications`, `redis`, `redis_secret_init`, `repo_server`, `server` |
+| `cert_manager_resources` | `cainjector`, `controller`, `startupapicheck`, `webhook` |
+| `openebs_resources` | `localpv_provisioner`, `lvm_controller`, `lvm_node`, `zfs_controller`, `zfs_node` |
+
+- `argocd_resources` is merged over `argocd_values` and wins on conflicts. It
+  does not reach sidecars added through `extraContainers`: set their `resources`
+  in `argocd_values`.
+- OpenEBS applies the same value to each container of the pod: 5 in the
+  `*_controller` components and 2 in the `*_node` ones, so `32Mi` on
+  `lvm_controller` reserves `160Mi`.
+
 ## TLS termination
 
 Since the migration to an OCI **Network Load Balancer** (L4 passthrough that

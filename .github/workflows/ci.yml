@@ -32,6 +32,9 @@ jobs:
       - name: terraform validate (root)
         run: terraform validate -no-color
 
+      - name: terraform test
+        run: terraform test -no-color
+
       - name: terraform init (lb)
         working-directory: lb
         run: terraform init -backend=false

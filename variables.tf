@@ -109,7 +109,7 @@ variable "argocd_host" {
 }
 
 variable "projects" {
-  description = "ArgoCD projects"
+  description = "ArgoCD projects. self_heal (requires auto_sync) makes Argo CD revert manual changes to the live resources of the application, including deletions."
   type = list(object({
     name = string
     source = object({
@@ -120,6 +120,7 @@ variable "projects" {
     })
     destination_namespace        = string
     auto_sync                    = optional(bool, true)
+    self_heal                    = optional(bool, false)
     environment                  = optional(string, null)
     source_repos                 = optional(list(string), [])
     extra_destination_namespaces = optional(list(string), [])
@@ -129,11 +130,79 @@ variable "projects" {
     })), [])
   }))
   default = []
+
+  validation {
+    condition     = alltrue([for project in var.projects : project.auto_sync || !project.self_heal])
+    error_message = "self_heal requires auto_sync=true: Argo CD only self-heals applications with automated sync. Offending projects: ${join(", ", [for project in var.projects : project.name if project.self_heal && !project.auto_sync])}."
+  }
 }
 
 variable "argocd_values" {
-  description = "Replace the default ArgoCD values.yaml with this yaml object"
+  description = "Replace the default ArgoCD values.yaml with these values (YAML string or object)"
   default     = {}
+}
+
+variable "traefik_resources" {
+  description = "Kubernetes resources (requests/limits) for the Traefik container, e.g. { requests = { memory = \"128Mi\" } }. Empty keeps the chart defaults."
+  type        = map(map(string))
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for kind in keys(var.traefik_resources) : contains(["requests", "limits"], kind)])
+    error_message = "traefik_resources only accepts the keys requests and limits."
+  }
+}
+
+variable "argocd_resources" {
+  description = "Kubernetes resources (requests/limits) per Argo CD component, e.g. { repo_server = { requests = { memory = \"64Mi\" } } }. Components: application_set, commit_server, controller, dex, notifications, redis, redis_secret_init, repo_server, server. Merged over the resources set in argocd_values, if any. Empty keeps the current values."
+  type        = map(map(map(string)))
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition     = length(setsubtract(keys(var.argocd_resources), ["application_set", "commit_server", "controller", "dex", "notifications", "redis", "redis_secret_init", "repo_server", "server"])) == 0
+    error_message = "argocd_resources only accepts these components: application_set, commit_server, controller, dex, notifications, redis, redis_secret_init, repo_server, server."
+  }
+
+  validation {
+    condition     = alltrue([for kind in flatten([for resources in values(var.argocd_resources) : keys(resources)]) : contains(["requests", "limits"], kind)])
+    error_message = "Each component in argocd_resources only accepts the keys requests and limits."
+  }
+}
+
+variable "cert_manager_resources" {
+  description = "Kubernetes resources (requests/limits) per cert-manager component, e.g. { controller = { requests = { memory = \"64Mi\" } } }. Components: cainjector, controller, startupapicheck, webhook. Empty keeps the current values."
+  type        = map(map(map(string)))
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition     = length(setsubtract(keys(var.cert_manager_resources), ["cainjector", "controller", "startupapicheck", "webhook"])) == 0
+    error_message = "cert_manager_resources only accepts these components: cainjector, controller, startupapicheck, webhook."
+  }
+
+  validation {
+    condition     = alltrue([for kind in flatten([for resources in values(var.cert_manager_resources) : keys(resources)]) : contains(["requests", "limits"], kind)])
+    error_message = "Each component in cert_manager_resources only accepts the keys requests and limits."
+  }
+}
+
+variable "openebs_resources" {
+  description = "Kubernetes resources (requests/limits) per OpenEBS component, e.g. { localpv_provisioner = { requests = { memory = \"64Mi\" } } }. Components: localpv_provisioner, lvm_controller, lvm_node, zfs_controller, zfs_node. Each value applies to every container of the component: the *_controller pods run 5 containers and the *_node pods run 2. Empty keeps the current values."
+  type        = map(map(map(string)))
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition     = length(setsubtract(keys(var.openebs_resources), ["localpv_provisioner", "lvm_controller", "lvm_node", "zfs_controller", "zfs_node"])) == 0
+    error_message = "openebs_resources only accepts these components: localpv_provisioner, lvm_controller, lvm_node, zfs_controller, zfs_node."
+  }
+
+  validation {
+    condition     = alltrue([for kind in flatten([for resources in values(var.openebs_resources) : keys(resources)]) : contains(["requests", "limits"], kind)])
+    error_message = "Each component in openebs_resources only accepts the keys requests and limits."
+  }
 }
 
 variable "additional_security_list_rules" {

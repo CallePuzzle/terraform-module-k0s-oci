@@ -57,13 +57,21 @@ spec:
                       enabled: false
                 lvm-localpv:
                   lvmNode:
-                    kubeletDir: /var/lib/k0s/kubelet
+                    kubeletDir: /var/lib/k0s/kubelet%{ if contains(keys(openebs_resources), "lvm_node") }
+                    resources: ${jsonencode(openebs_resources.lvm_node)}%{ endif }%{ if contains(keys(openebs_resources), "lvm_controller") }
+                  lvmController:
+                    resources: ${jsonencode(openebs_resources.lvm_controller)}%{ endif }
                 zfs-localpv:
                   zfsNode:
-                    kubeletDir: /var/lib/k0s/kubelet
+                    kubeletDir: /var/lib/k0s/kubelet%{ if contains(keys(openebs_resources), "zfs_node") }
+                    resources: ${jsonencode(openebs_resources.zfs_node)}%{ endif }%{ if contains(keys(openebs_resources), "zfs_controller") }
+                  zfsController:
+                    resources: ${jsonencode(openebs_resources.zfs_controller)}%{ endif }
                 localpv-provisioner:
                   hostpathClass:
-                    isDefaultClass: false
+                    isDefaultClass: false%{ if contains(keys(openebs_resources), "localpv_provisioner") }
+                  localpv:
+                    resources: ${jsonencode(openebs_resources.localpv_provisioner)}%{ endif }
                 # Single-node cluster: the bundled observability stack (Loki
                 # x3 + distributed MinIO x3 + Alloy) can't schedule there and
                 # MinIO's pinned quay image no longer exists. Disable it.
@@ -82,7 +90,14 @@ spec:
                 crds:
                   enabled: true
                 prometheus:
-                  enabled: false
+                  enabled: false%{ if contains(keys(cert_manager_resources), "controller") }
+                resources: ${jsonencode(cert_manager_resources.controller)}%{ endif }%{ if contains(keys(cert_manager_resources), "webhook") }
+                webhook:
+                  resources: ${jsonencode(cert_manager_resources.webhook)}%{ endif }%{ if contains(keys(cert_manager_resources), "cainjector") }
+                cainjector:
+                  resources: ${jsonencode(cert_manager_resources.cainjector)}%{ endif }%{ if contains(keys(cert_manager_resources), "startupapicheck") }
+                startupapicheck:
+                  resources: ${jsonencode(cert_manager_resources.startupapicheck)}%{ endif }
             %{ endif }
             %{ if enable_traefik }
             - name: traefik
@@ -146,7 +161,8 @@ spec:
                         %{~ endfor ~}
                     http:
                       tls:
-                        enabled: true
+                        enabled: true%{ if length(traefik_resources) > 0 }
+                resources: ${jsonencode(traefik_resources)}%{ endif }
             %{ endif }
             %{ if enable_argocd }
             - name: argo-cd
@@ -186,7 +202,8 @@ spec:
                     %{if project.auto_sync}
                     syncPolicy:
                       automated:
-                        prune: true
+                        prune: true%{ if project.self_heal }
+                        selfHeal: true%{ endif }
                     %{endif~}
                   %{endfor~}%{endif~}
 
